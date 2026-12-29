@@ -109,6 +109,31 @@ This document records the actual architectural and tooling decisions made during
 - **Two-pass orchestration (`src/domain/intelligence.ts`):**
   - Pass 1 computes base continuous series and exact YoY percentages; anomaly detection identifies suspicious years and issue links; Pass 2 rebuilds the series with `suspicious` flags and `growthDistortedBySuspiciousBase`, then computes `FinancialSummaryMetrics`.
 - **Git identity & combined checkpoint commit:**
-  - Repository-local `user.email` set to `javeedshaik5002@gmail.com` (`git config --local`); global Git config (`javeedshaik5002@gail.com`) and existing baseline commit `c7401a0` were left untouched.
+  - Repository-local `user.email` updated for the Project author (`git config --local`); global Git config (containing an earlier domain typo) and existing baseline commit `c7401a0` were left untouched.
   - Because Phase 3 and Phase 4 were left uncommitted together (pending email confirmation) and share `src/domain/index.ts`, `docs/DECISIONS.md`, and `docs/DEVELOPMENT_LOG.md`, they are committed as a single honestly described combined Phase 3–4 checkpoint commit rather than retroactively splitting integrated files into an unverified intermediate state.
-- **Retained technical debt (deferred):** EOL ESLint `9.39.5` (passes with zero warnings/errors, no vulnerabilities), non-LTS Node.js `v25.9.0` (compatible with all installed packages), and Tailwind v4 auto-scanning markdown files (`10.55 kB` CSS vs `9.97 kB` before docs).
+- **Retained technical debt (deferred):** EOL ESLint `9.39.5` (passes with zero warnings/errors, no vulnerabilities), non-LTS Node.js `v25.9.0` (compatible with all installed packages), and Tailwind v4 auto-scanning markdown files (`10.55 kB` CSS vs `9.97 kB` before docs — addressed in Phase 5 below via `@source`).
+
+## 12. Phase 5 — Company Story Engine & Dashboard Architecture
+
+- **Deterministic story engine (`src/domain/storyTypes.ts`, `src/domain/story.ts`):**
+  - Pure TypeScript consuming `CompanyIntelligence` only (zero React/DOM/AI/hardcoded dataset constants).
+  - Tags every insight with `evidenceKind` (`reported_fact`, `calculated_metric`, `rule_based_observation`, or `unresolved_uncertainty`), `filingIds`, `issueIds`, `metrics`, and explicit `limitation` notes.
+  - Identical inputs always yield identical story output; partial/empty datasets produce only evidence-supported statements.
+- **No routing library added:** Five primary sections (`Overview`, `Financial Performance`, `Company Timeline`, `Data Quality`, `Source Filings`) use simple React state inside `App.tsx`, keeping dependencies unchanged.
+- **Tailwind CSS v4 source scoping (`src/index.css`):** Changed `@import "tailwindcss";` to `@import "tailwindcss" source(none);` with `@source "../index.html";` and `@source "../src";` so Tailwind scans application source only and ignores markdown docs.
+- **Visual design system:** Light slate canvas (`#f8fafc`), deep navy shell (`#0f1f3d`), teal primary accent (`teal-700`), emerald positive, rose negative, amber warning, neutral gray for unavailable/informational, system font stack (zero external font requests), `tabular-nums` alignment, and icon+text status badges (never color alone).
+- **Honest charting rules (`src/components/financials/FinancialCharts.tsx`):**
+  - `Profit Margin` line uses `connectNulls={false}` so missing `FY 2020–21` breaks the line.
+  - `Revenue` and `Profit & Loss` bars preserve missing `FY 2020–21` as empty gaps (never zero) and highlight suspicious `FY 2023–24` (`S1239`) in amber.
+  - `YoY Revenue Growth` defaults to exact linear scale (retaining `+12,521.77%` visibly) with an explicit toggle to hide distorted bars for readability without altering underlying values.
+- **Full raw audit trail (`src/utils/sourceExplorer.ts`, `SourceInspectorDrawer.tsx`):** Expands consolidated records back to every raw occurrence (`19` total including both `S1081` occurrences `#6` `"29/10/2019"` and `#7` `"2019-10-29"`). Renders raw JSON inside `<pre>` text nodes (never HTML injection) with Escape-key dismissal and focus restoration.
+- **Build warnings retained transparently:** Upstream `node_modules/zod/v4/core/{util,regexes}.js` emit Rollup `@__PURE__` comment position warnings, and the single JS chunk (`935.57 kB`, gzip `267.11 kB`) triggers Vite's `>500 kB` advisory. Code-splitting (`manualChunks`) deferred to Phase 6.
+
+## 13. Phase 6 — Final Polish, Accessibility & Code Splitting
+
+- **Reusable dialog accessibility (`src/hooks/useDialogA11y.ts`):** Added Tab/Shift+Tab focus trap, Escape dismissal, initial focus + trigger focus restoration, and body scroll locking without external dependencies. Applied to both `SourceInspectorDrawer` and `AppShell` mobile navigation drawer.
+- **Formatting consistency (`src/domain/story.ts`):** Aligned story percentage formatting with Indian grouping (`+12,521.77%`), matching `src/utils/formatters.ts`.
+- **Production code splitting (`vite.config.ts`):** Function-based `manualChunks` splits `vendor-recharts` (`462.21 kB`), `vendor-react` (`222.26 kB`), `vendor-zod` (`87.11 kB`), `vendor-icons` (`11.76 kB`), and application code `index` (`151.58 kB`). Eliminated both Vite's `>500 kB` warning and empty chunk warnings.
+- **Pure filter extraction (`src/utils/sourceExplorer.ts`):** Extracted `filterSourceOccurrences` so search/category/status/mode filtering is directly unit-tested.
+- **Mobile & ARIA refinements:** Added skip-to-main-content link, `aria-pressed` states on filter/toggle buttons, mobile horizontal table scroll cues (`sm:hidden`), `grid-cols-1 sm:grid-cols-2` drawer summary grid, `w-full sm:min-w-56` search input, and `break-all` safeguards for long IDs.
+- **Upstream warnings retained:** Only the two benign `node_modules/zod/v4/core/{util,regexes}.js` Rollup `@__PURE__` comment notices remain.
