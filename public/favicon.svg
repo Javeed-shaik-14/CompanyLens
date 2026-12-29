@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="CompanyLens">
+  <rect width="32" height="32" rx="7" fill="#0f1f3d" />
+  <circle cx="14.5" cy="14.5" r="7.5" fill="none" stroke="#14b8a6" stroke-width="2.5" />
+  <rect x="10.75" y="15.5" width="2" height="3.5" rx="0.5" fill="#ffffff" />
+  <rect x="13.5" y="13.25" width="2" height="5.75" rx="0.5" fill="#ffffff" />
+  <rect x="16.25" y="11" width="2" height="8" rx="0.5" fill="#5eead4" />
+  <line x1="20.2" y1="20.2" x2="25" y2="25" stroke="#14b8a6" stroke-width="2.75" stroke-linecap="round" />
+</svg>

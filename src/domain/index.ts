@@ -109,6 +109,18 @@ export {
   type BuildIntelligenceOptions,
 } from './intelligence.ts'
 
+export {
+  generateCompanyStory,
+} from './story.ts'
+
+export type {
+  CompanyStory,
+  EvidenceKind,
+  StoryCategory,
+  StoryInsight,
+  StoryMetric,
+} from './storyTypes.ts'
+
 export type {
   AccountRevisionDiff,
   AccountsReconciliationResult,
