@@ -59,5 +59,56 @@ This document records the actual architectural and tooling decisions made during
 
 ## 9. Fixture-Specific Count Only in Tests
 
-- **Decision:** Assert `filings.length === 19` exclusively inside `tests/smoke.test.ts`.
+- **Decision:** Assert `filings.length === 19` exclusively inside `tests/smoke.test.ts` and `tests/dataset.integration.test.ts`.
 - **Reasoning:** Verifies the supplied fixture is intact without hardcoding dataset size assumptions into production domain logic.
+
+## 10. Phase 3 — Validation, Normalization & Deduplication Architecture
+
+- **Framework-free domain layer (`src/domain/`):** Pure TypeScript modules (`types.ts`, `dates.ts`, `money.ts`, `financialYear.ts`, `schemas.ts`, `deduplication.ts`, `pipeline.ts`, `index.ts`) with zero React, DOM, or Node imports. TypeScript verifies this automatically because `tests/` (compiled under `tsconfig.node.json`, `lib: ["ES2023"]`, no DOM) imports `src/domain/index.ts`.
+- **Separate I/O loader (`src/utils/loadFilings.ts`):** Browser `fetch` logic lives outside `src/domain/` and feeds raw text into `parseAndProcessFilingsJson`. Network errors, HTTP errors, and malformed JSON return structured fatal `PipelineResult` issues instead of throwing uncaught exceptions.
+- **Zod v4 validation & unknown field preservation:** Root validation uses `z.looseObject` to distinguish fatal dataset errors from recoverable record-level errors. Invalid records are kept in `invalidRecords` with structured issues (record ID, source index, field path, code, message); valid records continue processing. Unknown keys on dataset root and filing records are cloned into `extraDatasetFields` and `extraFields` without mutating caller input.
+- **Strict date normalization (`YYYY-MM-DD`):** Supports `YYYY-MM-DD` and Indian day-first `DD/MM/YYYY` (needed for `S1081`'s `"29/10/2019"`). Validates Gregorian calendar dates and leap years explicitly without `Date.parse` or timezone conversion. Ambiguous/unsupported formats (e.g. `MM-DD-YYYY`, `YYYY/MM/DD`, timestamps) are rejected rather than guessed.
+- **Strict DD/MM/YYYY rule (approved):** Slash-separated dates with both components `<= 12` (e.g. `"03/04/2020"`) are interpreted strictly as Indian `DD/MM/YYYY`. The parser never switches automatically between `DD/MM/YYYY` and `MM/DD/YYYY`.
+- **Exact monetary normalization (INR):** Converts INR (`inr`, `rupee`, `rupees`, `rs`, `rs.`, `₹` → × `1`), lakhs (`lakh`, `lakhs`, `lac`, `lacs` → × `100,000`), and crores (`crore`, `crores`, `cr`, `cr.` → × `10,000,000`) using decimal-string power-of-10 scaling to avoid IEEE-754 multiplication drift (e.g. `1.15` lakhs → exact `115000`) without rounding away fractional values. Rejects unapproved/ambiguous units (`k`, `l`, `c`, `usd`, `million`, empty). Preserves negative values only where semantically valid (`profit`), preserves zero, and preserves suspicious values untouched (`S1239`: `8.91` lakhs → `891000` INR, `0.77` lakhs → `77000` INR).
+- **Financial-year normalization:** Indian April–March convention normalized to `"FY YYYY–YY"` (en-dash). Accepts `YYYY-YY` / `YYYY-YYYY` with optional `"FY"` prefix and hyphen/en-dash. Enforces `endYear === startYear + 1` (including century rollover `1999-00` → `FY 1999–00`). Required on `Accounts` and `Annual return`; nullable on event filings. Never inferred from filing date.
+- **Deterministic deduplication & conflict retention:** Groups valid normalized records by `id`. Compares semantic normalized fields (ignoring presentation-only raw formats such as `"29/10/2019"` vs `"2019-10-29"` and `"1 lakh"` vs `"100000 rupees"`). Equivalent occurrences consolidate into the first occurrence by original source index while preserving all `sourceRefs` and emitting an `info` issue (`DUPLICATE_EQUIVALENT_CONSOLIDATED`). Conflicting records sharing an `id` are **all retained**, flagged `hasIdConflict: true`, and accompanied by an `error` issue (`DUPLICATE_ID_CONFLICT`) listing differing fields. Different IDs (including `S1166` and `S1171` for FY 2021–22) are never deduplicated.
+- **Deterministic sort order:** `filed.iso` ascending → `id` ascending (code-unit order, locale-independent) → `sourceRef.index` ascending. Preserves chronological anomalies such as `S1190` (`Loan repaid`, `2019-06-30`) appearing before `S1102` (`Loan registered`, `2020-01-20`) for Phase 4/5 reconciliation.
+- **No `any` or `enum`:** Uses string-literal unions and `as const` objects to satisfy `erasableSyntaxOnly: true` and strict TypeScript.
+
+## 11. Phase 4 — Reconciliation, Analytics & Data-Quality Intelligence
+
+- **Annual accounts reconciliation (`src/domain/reconciliation.ts`):**
+  - Groups unique normalized `Accounts` filings by canonical financial year (`FY YYYY–YY`).
+  - Counts raw `Accounts` occurrences by unique `sourceRef.index` (`Set<number>`) so conflicting same-ID records are never double-counted.
+  - Selects explicitly marked revisions (`/\brevised\b/i` in `note`) over originals; never sums original and revised filings; never selects solely by higher revenue/profit or later date alone.
+  - Retains superseded filings and computes `AccountRevisionDiff` (`revenueDeltaInr`, `profitDeltaInr`, `revenueDeltaPct`, `profitDeltaPct`).
+  - Marks multiple unmarked filings, same-day competing revisions, or identifier-conflicting records as `unresolved` (`selected: null`) and emits `DQ-UNRESOLVED-*`.
+- **Continuous FY series & formulas (`src/domain/analytics.ts`):**
+  - Generates every consecutive financial year from earliest to latest reconciled period. Missing years remain explicitly present with `null` values (never zero-filled or interpolated).
+  - `profitMarginPct = (profit / revenue) × 100` (`null` if missing or `revenue === 0`).
+  - `yoyRevenueGrowthPct = ((current - previous) / previous) × 100` strictly across consecutive years (`prev.endYear === curr.startYear`); `null` across missing years or `previous <= 0`.
+  - `yoyProfitGrowthPct`: calculated only when `previous > 0`; negative/zero profit baselines yield `null` plus an explicit `ProfitLossTransition` classification (`profit_to_loss`, `loss_to_profit`, `continued_profit`, `continued_loss`, and breakeven transitions).
+  - Full IEEE-754 precision retained internally; rounding reserved strictly for presentation.
+  - `revenueCagr`: `((last / first)^(1 / periods) - 1) × 100` when `>= 2` available years, `first > 0`, `last >= 0`, `periods >= 1`.
+- **Approved anomaly detection thresholds (`src/domain/anomalies.ts`):**
+  - Formally approved in Phase 4 finalization (`DEFAULT_ANOMALY_THRESHOLDS` updated to `status: 'approved_default'`), configurable per call (`status: 'custom_configured'` when overridden):
+    - `revenueDropWarningPct`: `-50`
+    - `revenueJumpWarningPct`: `200` *(limitation: early-stage growth from a small Year 1 base may be legitimate — e.g. `FY 2017–18` at `+423.91%` is retained as a warning with an explicit early-stage note, with zero dataset-specific exceptions or hardcoded filing IDs)*
+    - `scaleDiscrepancyRatio`: `10` (flags single-year troughs/spikes exceeding `10×` on both sides)
+    - `minScaleComparisonRevenueInr`: `100_000`
+  - These thresholds are heuristic indicators only — not proof of incorrect reporting, fraud, or financial distress.
+  - Suspicious reported values remain untouched and included in official metrics; adjacent YoY metrics using a suspicious baseline are explicitly tagged `growthDistortedBySuspiciousBase: true`.
+  - Issues explicitly distinguish `data_quality_warning`, `informational_event`, and `unresolved_conflict` — never claiming fraud, insolvency, or noncompliance without evidence.
+- **Accepted financial calculation verification:** `FY 2024–25` YoY revenue growth calculated from authoritative dataset values (`₹891,000` → `₹112,460,000`) is **`+12,521.77%`** (`12521.773288439956%`), formally accepted during Phase 4 finalization (replacing the `+12,522.90%` reference figure cited in the Phase 4 prompt).
+- **Loan-event reconciliation (`src/domain/loans.ts`):**
+  - Matches `Loan registered` and `Loan repaid` only on normalized lender name (trimmed, lowercase) + exact `inrValue`.
+  - Unambiguous repayment predating registration is flagged `chronology_conflict` with original dates preserved and `outstandingBalanceInr: null` (never negative, never falsely asserting debt-free status).
+  - Multiple candidates sharing lender + amount are marked `ambiguous` without guessing.
+- **Corporate event intelligence (`src/domain/corporateEvents.ts`):**
+  - Derives director changes, share allotments, and latest observed shareholder count strictly from filings. Latest observed shareholder count carries `verifiedCurrent: false`. Does not infer ownership percentages or current paid-up capital.
+- **Two-pass orchestration (`src/domain/intelligence.ts`):**
+  - Pass 1 computes base continuous series and exact YoY percentages; anomaly detection identifies suspicious years and issue links; Pass 2 rebuilds the series with `suspicious` flags and `growthDistortedBySuspiciousBase`, then computes `FinancialSummaryMetrics`.
+- **Git identity & combined checkpoint commit:**
+  - Repository-local `user.email` set to `javeedshaik5002@gmail.com` (`git config --local`); global Git config (`javeedshaik5002@gail.com`) and existing baseline commit `c7401a0` were left untouched.
+  - Because Phase 3 and Phase 4 were left uncommitted together (pending email confirmation) and share `src/domain/index.ts`, `docs/DECISIONS.md`, and `docs/DEVELOPMENT_LOG.md`, they are committed as a single honestly described combined Phase 3–4 checkpoint commit rather than retroactively splitting integrated files into an unverified intermediate state.
+- **Retained technical debt (deferred):** EOL ESLint `9.39.5` (passes with zero warnings/errors, no vulnerabilities), non-LTS Node.js `v25.9.0` (compatible with all installed packages), and Tailwind v4 auto-scanning markdown files (`10.55 kB` CSS vs `9.97 kB` before docs).

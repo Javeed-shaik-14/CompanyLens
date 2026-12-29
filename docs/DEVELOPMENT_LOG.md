@@ -67,7 +67,90 @@ This log records only actual actions executed, real issues encountered, and veri
   - **Blocked / unavailable:** `Could not find DevToolsActivePort for chrome at C:\Users\javee\AppData\Local\Google\Chrome\User Data\DevToolsActivePort (ENOENT: no such file or directory)`. Visual rendering in Chrome could not be inspected automatically because remote debugging is not enabled in Chrome.
 - Verified live HTTP responses from the running dev server via Node `fetch`:
   - `http://localhost:5173/`: HTTP `200`, `Content-Type: text/html`, contains `CompanyLens`.
-  - `http://localhost:5173/data/filings.json`: HTTP `200`, `Content-Type: application/json`, `3164` bytes, SHA-256 `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`, company `"Tarangini Packaging Private Limited"`, `19` filings.
+  - `http://localhost:5173/data/filings.json` → HTTP `200`, `application/json`, `3164` bytes, SHA-256 `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`, company `"Tarangini Packaging Private Limited"`, `19` filings.
+
+## Phase 3 — Data Validation and Normalization (2026-12-29)
+
+### 1. Git Baseline Commit
+
+- Verified `git status` and `.gitignore` (excludes `node_modules/`, `dist/`, `.env*`, logs, coverage, `*.tsbuildinfo`, `.vercel/`).
+- Verified configured Git identity: `shaik javeed` (`javeedshaik5002@gail.com`). *(Note: email domain appears to be `@gail.com` as configured globally; left untouched.)*
+- Created local baseline commit (no push): `c7401a0` — `chore: initialize CompanyLens project (Phase 2 baseline)` (`20` files, `5742` insertions).
+
+### 2. Implementation Structure
+
+- Pure domain layer (`src/domain/`): `types.ts`, `dates.ts`, `money.ts`, `financialYear.ts`, `schemas.ts`, `deduplication.ts`, `pipeline.ts`, `index.ts`.
+- Separate fetch loader (`src/utils/loadFilings.ts`).
+- Test suites added (existing `tests/smoke.test.ts` preserved untouched):
+  - `tests/dates.test.ts` (7 tests)
+  - `tests/money.test.ts` (5 tests)
+  - `tests/financialYear.test.ts` (4 tests)
+  - `tests/deduplication.test.ts` (4 tests)
+  - `tests/pipeline.test.ts` (6 tests)
+  - `tests/dataset.integration.test.ts` (1 test)
+- No new packages installed. Starter UI (`src/App.tsx`) and both `filings.json` files left untouched.
+
+### 3. Actual Verification Results
+
+- `npm test`: exit `0` — `Test Files: 7 passed (7)`, `Tests: 31 passed (31)` in `976ms`.
+- `npm run lint`: exit `0` — zero errors, zero warnings.
+- `npm run build` (`tsc -b && vite build`): exit `0`, built in `3.47s`:
+  - `dist/index.html` — `0.60 kB` (gzip `0.38 kB`)
+  - `dist/assets/index-BcLgLbOC.css` — `10.52 kB` (gzip `2.90 kB`)
+  - `dist/assets/index-BjJk13Fp.js` — `227.41 kB` (gzip `71.49 kB`)
+- `npm audit`: exit `0` — `found 0 vulnerabilities`.
+- `npm audit --omit=dev`: exit `0` — `found 0 vulnerabilities`.
+- Dataset SHA-256 verification (`filings.json` & `public/data/filings.json`): both unchanged at `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`.
+- Integration output on supplied dataset: `19` raw, `19` valid, `0` invalid, `18` unique, `1` equivalent duplicate consolidated (`S1081`, source indices `6` & `7`), `0` ID conflicts, `10` raw `Accounts` (`9` unique normalized `Accounts`, keeping both `S1166` and `S1171` for `FY 2021–22`), `S1239` preserved at `8.91` lakhs → `891000` INR and `0.77` lakhs → `77000` INR.
+
+## Phase 4 — Financial Reconciliation, Analytics & Data Quality (2026-12-29)
+
+### 1. Pre-Implementation Review & Git Checkpoint Status
+
+- Reviewed existing `src/domain/`, `src/utils/loadFilings.ts`, docs, and `git status` (`c7401a0` Phase 2 baseline on `main`).
+- Did **not** modify global Git config (`shaik javeed <javeedshaik5002@gail.com>`) and paused creating the Phase 3 checkpoint commit until the user confirms the correct email address.
+
+### 2. Modules & Tests Added
+
+- Domain modules (`src/domain/`): `intelligenceTypes.ts`, `reconciliation.ts`, `analytics.ts`, `loans.ts`, `corporateEvents.ts`, `anomalies.ts`, `intelligence.ts`, updated `index.ts`.
+- New test suites (existing `31` tests preserved untouched):
+  - `tests/reconciliation.test.ts` (5 tests)
+  - `tests/analytics.test.ts` (4 tests)
+  - `tests/loans.test.ts` (5 tests)
+  - `tests/anomalies.test.ts` (2 tests)
+  - `tests/corporateEvents.test.ts` (1 test)
+  - `tests/intelligence.integration.test.ts` (2 tests)
+
+### 3. Real Issues Caught & Fixed During Verification
+
+- Initial test run failed `2/50`:
+  1. `tests/reconciliation.test.ts`: `rawAccountsCount` returned `6` instead of `4` when conflicting duplicate IDs existed, because `sourceRefs` are attached to each conflicting copy. Fixed by deduplicating `sourceRef.index` via `Set<number>` in both `reconciliation.ts` (`rawAccountsCount`) and `intelligence.ts` (`sourceTraceabilityCount`).
+  2. `tests/corporateEvents.test.ts`: test expected same-date `E5` (`joined`) before `E4` (`left`); aligned test expectation with deterministic sort order (`date` → `id` → `sourceRef.index`).
+- Discrepancy noticed vs prompt reference expectation:
+  - Prompt listed `FY 2024–25` YoY revenue growth as `+12,522.90%`. Exact calculation from original dataset values (`S1239` `₹891,000` → `S1266` `₹112,460,000`) is `(112,460,000 - 891,000) / 891,000 × 100 = +12,521.773288439956%` (`+12,521.77%`). Authoritative source calculation retained.
+
+### 4. Actual Verification Results (After Fixes)
+
+- `npm test`: exit `0` — `Test Files: 13 passed (13)`, `Tests: 50 passed (50)` in `1.79s`.
+- `npm run lint`: exit `0` — zero errors, zero warnings.
+- `npm run build` (`tsc -b && vite build`): exit `0`, built in `3.63s` (`dist/index.html` `0.60 kB`, CSS `10.55 kB`, JS `227.41 kB`).
+- `npm audit`: exit `0` — `found 0 vulnerabilities`.
+- `npm audit --omit=dev`: exit `0` — `found 0 vulnerabilities`.
+- Dataset SHA-256 (`filings.json` & `public/data/filings.json`): both unchanged at `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`.
+
+### 5. Phase 4 Finalization (2026-12-29)
+
+- Updated `DEFAULT_ANOMALY_THRESHOLDS` approval status from `'default_proposed_pending_approval'` to `'approved_default'` in `src/domain/intelligenceTypes.ts`, `src/domain/anomalies.ts`, and `tests/anomalies.test.ts` (all 4 thresholds formally approved as heuristic indicators; zero dataset-specific exceptions or hardcoded IDs added).
+- Recorded formal acceptance of `FY 2024–25` YoY revenue growth (`+12,521.77%`, `12521.773288439956%`).
+- Set repository-local Git email only: `git config --local user.email "javeedshaik5002@gmail.com"` (global config untouched; baseline commit `c7401a0` untouched; no remote push).
+- Final verification results:
+  - `npm test`: exit `0` — `Test Files: 13 passed (13)`, `Tests: 50 passed (50)` in `1.87s`.
+  - `npm run lint`: exit `0` — zero errors, zero warnings.
+  - `npm run build` (`tsc -b && vite build`): exit `0`, built in `4.83s` (`dist/index.html` `0.60 kB`, CSS `10.55 kB`, JS `227.41 kB`).
+  - `npm audit`: exit `0` — `found 0 vulnerabilities`.
+  - `npm audit --omit=dev`: exit `0` — `found 0 vulnerabilities`.
+  - Dataset SHA-256 (`filings.json` & `public/data/filings.json`): both unchanged at `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`.
+- Checkpoint commit strategy: creating one combined Phase 3 & Phase 4 checkpoint commit because both phases share `src/domain/index.ts`, `docs/DECISIONS.md`, and `docs/DEVELOPMENT_LOG.md`, and Phase 3 was not separately committed prior to Phase 4 finalization.
 - User manually opened `http://localhost:5173/` and confirmed the starter page renders correctly.
 
 ## Phase 2 — Security Remediation (2026-12-29)
