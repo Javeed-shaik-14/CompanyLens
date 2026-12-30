@@ -4,6 +4,9 @@
 
 CompanyLens is a client-side web application built for the FileSure take-home hiring assignment (*"A company's story"*). It transforms messy corporate filing records into an auditable, evidence-linked briefing that business owners, chartered accountants, and lawyers can understand within 60 seconds.
 
+- **Live Production App:** [https://companylens-sigma.vercel.app](https://companylens-sigma.vercel.app) *(Vercel Hobby plan, Node.js `24.x` LTS, public access without login)*
+- **Source Repository:** [https://github.com/Javeed-shaik-14/CompanyLens](https://github.com/Javeed-shaik-14/CompanyLens)
+
 ## Problem & Objective
 
 Raw corporate filings mix incompatible monetary units (rupees, lakhs, crores), inconsistent date formats (`YYYY-MM-DD` and `DD/MM/YYYY`), duplicate records, revised annual statements, missing financial years, suspicious scale shifts, and out-of-order loan events. Reading raw JSON makes it easy to miss errors or double-count revenue.
@@ -111,22 +114,26 @@ npm audit          # Check dependency security advisories
 - **`npm run lint`:** Exit code `0` (zero errors, zero warnings)
 - **`npm run build`:** Exit code `0` (code-split chunks: `index` `151.58 kB`, `vendor-react` `222.26 kB`, `vendor-recharts` `462.21 kB`, `vendor-zod` `87.11 kB`, `vendor-icons` `11.76 kB`)
 - **`npm audit`:** `found 0 vulnerabilities`
-- **Source data integrity:** Original `filings.json` and `public/data/filings.json` match byte-for-byte with SHA-256 `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`
+- **Production deployment:** `https://companylens-sigma.vercel.app` returns HTTP `200` without authentication across `/`, `/favicon.svg`, `/data/filings.json`, and all 6 built JS/CSS assets (byte-for-byte match with local `dist/`).
+- **Manual production browser check (by project author):** Verified across all five sections, interactive controls, responsive layouts, evidence inspector, hard refresh, and Chrome console (`0` JavaScript errors; one non-blocking performance warning: `[Violation] 'message' handler took 157ms`).
+- **Source data integrity:** Local `filings.json`, `public/data/filings.json`, and deployed `https://companylens-sigma.vercel.app/data/filings.json` all match byte-for-byte with SHA-256 `BA2E47F2F4185975D3F34483F1397BAF8E0A6DB06C57D84D1BADDD862DADFF1C`.
 
 ## Key Engineering Decisions & Docs
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Module architecture, data flow, and testing strategy
 - [docs/REQUIREMENTS_TRACEABILITY.md](docs/REQUIREMENTS_TRACEABILITY.md) — Mapping of requirements to features, source files, and tests
+- [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) — Completed checks and remaining assignment submission deliverables
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Full record of architectural, compatibility, security, and business-rule decisions
 - [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) — Chronological log of actual commands, errors encountered, fixes, and verification results
 
 ## Known Limitations
 
 - **Fictional static dataset:** Loads `/data/filings.json` client-side; no live registry integration, multi-company upload UI, or backend persistence.
-- **Automated visual browser tests not executed:** Chrome remote debugging was unavailable in the local environment during QA; visual inspection across viewports relies on manual browser checks.
-- **Benign upstream build warnings:** `node_modules/zod/v4/core/{util,regexes}.js` emit two Rollup `@__PURE__` comment-position notices during production build.
-- **Retained tooling debt:** ESLint `9.39.5` is EOL upstream (passes with zero warnings/errors and zero audit vulnerabilities); Node.js `v25.9.0` is non-LTS.
-- **No deployment URL or screenshots committed yet:** Pending manual screenshot capture and repository publishing approval.
+- **Automated visual browser tests not executed:** Chrome remote debugging was unavailable in the local environment during QA; interactive production verification was performed manually by the project author in Chrome.
+- **Non-blocking Chrome console warning:** Manual production testing by the project author observed `[Violation] 'message' handler took 157ms` (zero JavaScript errors).
+- **Benign build & install warnings:** Local production builds emit two upstream Rollup `@__PURE__` comment-position notices in `node_modules/zod/v4/core/{util,regexes}.js`. Manual inspection of Vercel's production build logs (where Vercel's UI displayed a counter of `3` warnings; installation reported `0` vulnerabilities and deployment succeeded) observed four warning categories: broad `package.json` `engines.node` range (`^20.19.0 || >=22.12.0`), `npm warn Unknown env config "cache-dir".`, `npm warn deprecated eslint@9.39.5: This version is no longer supported.`, and an `npm install-scripts` warning concerning `esbuild@0.28.2` (`postinstall: node install.js`) not yet covered by `allowScripts`.
+- **Retained tooling debt:** ESLint `9.39.5` is EOL upstream (passes with zero warnings/errors and zero audit vulnerabilities); local dev Node.js `v25.9.0` is non-LTS (production runs on Vercel Node.js `24.x` LTS).
+- **No screenshots or AI chat exports committed yet:** Optional README screenshots and mandatory `ai-chats/` Markdown exports remain pending.
 
 ## Future Improvement Opportunities
 
@@ -134,4 +141,4 @@ npm audit          # Check dependency security advisories
 - Add automated Playwright end-to-end tests covering visual snapshots, keyboard focus traps, and `320px`–`1440px` layouts.
 - Add CSV/PDF briefing export for offline review by CAs and lawyers.
 - Upgrade ESLint to v10 alongside `eslint-plugin-react-hooks` v7 once ready to revisit lint tooling.
-- Confirm deployment configuration and publish a live Vercel URL after final review.
+- Investigate the non-blocking `[Violation] 'message' handler took 157ms` Chrome warning if chart/dataset scale grows substantially.
